@@ -23,6 +23,7 @@ namespace BookingService.IntegrationTests;
 public class BookingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public static readonly Guid Tenant = Guid.NewGuid();
+    private static readonly Guid UserId = Guid.NewGuid();
     private readonly string _dbName = $"booking_it_{Guid.NewGuid():N}";
     private readonly string? _sql = Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION");
 
@@ -68,7 +69,9 @@ public class BookingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var floor = new Floor { TenantId = Tenant, Name = "P1", Building = new Building { TenantId = Tenant, Name = "Sede" } };
         Desk = new Desk { TenantId = Tenant, DeskNumber = "A-1", Floor = floor };
         Room = new MeetingRoom { TenantId = Tenant, Name = "Sala 1", RoomNumber = "S-1", Capacity = 6, Floor = floor };
-        db.AddRange(Desk, Room);
+        // Bookings.UserId es clave foránea: SQL Server exige que el usuario exista (la base en memoria no)
+        var user = new User { Id = UserId, TenantId = Tenant, EmployeeId = "E-1", FirstName = "Ana", LastName = "Prueba", Email = "ana@example.com" };
+        db.AddRange(Desk, Room, user);
         await db.SaveChangesAsync();
     }
 
@@ -95,7 +98,7 @@ public class BookingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             var identity = new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+                new Claim(ClaimTypes.NameIdentifier, UserId.ToString()),
                 new Claim("tenant_id", Tenant.ToString())
             ], Scheme.Name);
             return Task.FromResult(AuthenticateResult.Success(
