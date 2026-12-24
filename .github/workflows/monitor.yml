@@ -1,0 +1,50 @@
+name: Monitor de producción
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor
+
+jobs:
+  comprobar:
+    name: Comprobar servicio
+    runs-on: [self-hosted, laboratorio]
+    timeout-minutes: 3
+    outputs:
+      estado: ${{ steps.c.outputs.estado }}
+    steps:
+      - id: c
+        run: |
+          if [ ! -f ~/prod/actual ]; then echo "estado=sin-desplegar" >> "$GITHUB_OUTPUT"; exit 0; fi
+          bash ~/prod/prod.sh status
+          if bash ~/prod/prod.sh check; then E=activo; else E=caido; fi
+          echo "estado=$E" >> "$GITHUB_OUTPUT"
+
+  ticket:
+    name: Actualizar ticket
+    needs: comprobar
+    if: needs.comprobar.outputs.estado != 'sin-desplegar'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ESTADO: ${{ needs.comprobar.outputs.estado }}
+    steps:
+      - run: |
+          gh label create incident --color B60205 --force
+          gh label create caida --color FBCA04 --force
+          N=$(gh issue list --state open --label caida --json number --jq '.[0].number // empty')
+          if [ "$ESTADO" = caido ] && [ -z "$N" ]; then
+            gh issue create --title "Caída de BookingService" --label incident,caida --body "El monitor no obtiene respuesta de /health/live."
+          elif [ "$ESTADO" = activo ] && [ -n "$N" ]; then
+            gh issue close "$N" --comment "El monitor confirma que el servicio vuelve a responder."
+          else
+            echo "Sin cambios: servicio $ESTADO, ticket abierto: ${N:-ninguno}"
+          fi

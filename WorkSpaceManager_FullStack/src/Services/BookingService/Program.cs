@@ -97,9 +97,10 @@ builder.Services.AddAuthorization();
 // CORS
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    options.AddPolicy("WebApp", policy =>
     {
-        policy.AllowAnyOrigin()
+        policy.WithOrigins(origins)
               .AllowAnyMethod()
               .AllowAnyHeader();
     });
@@ -130,14 +131,26 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseCors("AllowAll");
+app.UseCors("WebApp");
 
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
+// /health incluye la base de datos; /health/live solo indica que el proceso responde
 app.MapHealthChecks("/health");
+app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = _ => false
+});
+app.MapGet("/version", () => new
+{
+    service = "booking",
+    version = System.Reflection.CustomAttributeExtensions
+        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?
+        .InformationalVersion
+});
 
 // Database migration
 using (var scope = app.Services.CreateScope())
@@ -145,7 +158,7 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
     try
     {
-        db.Database.Migrate();
+        await db.Database.MigrateAsync();
         Console.WriteLine("Database migration completed successfully");
     }
     catch (Exception ex)
@@ -154,4 +167,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.Run();
+await app.RunAsync();
+
+// Visible para WebApplicationFactory en las pruebas de integración
+public partial class Program { }

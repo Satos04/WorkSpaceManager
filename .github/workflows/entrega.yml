@@ -1,0 +1,123 @@
+# Una etiqueta <servicio>/vX.Y.Z publica la versión de ese servicio.
+# booking se despliega además en "producción": el contenedor del laboratorio.
+name: Entrega
+on:
+  push:
+    tags: ["*/v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: produccion
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  construir:
+    name: Construir y publicar versión
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      servicio: ${{ steps.v.outputs.servicio }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - name: Validar la etiqueta
+        id: v
+        run: |
+          [[ "$TAG" =~ ^[a-z]+/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Etiqueta no válida: $TAG"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/master || { echo "La etiqueta no está en master"; exit 1; }
+          S="${TAG%%/*}"
+          P=$(jq -er --arg s "$S" '.[] | select(.nombre == $s) | .proyecto' ops/servicios.json)
+          { echo "servicio=$S"; echo "version=${TAG##*/v}"; echo "proyecto=$P"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 8.0.x }
+      - name: Empaquetar con su SBOM
+        env:
+          SERVICIO: ${{ steps.v.outputs.servicio }}
+          VERSION: ${{ steps.v.outputs.version }}
+          PROYECTO: ${{ steps.v.outputs.proyecto }}
+        run: |
+          mkdir -p salida
+          dotnet publish "$PROYECTO" -c Release -r linux-x64 --self-contained -p:Version="$VERSION" -o publicado -nologo
+          tar -czf "salida/$SERVICIO-$VERSION.tar.gz" -C publicado .
+          dotnet tool install --global CycloneDX --version 6.3.2
+          dotnet-CycloneDX "$PROYECTO" -F Json -o salida -fn "$SERVICIO-$VERSION.sbom.json"
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" salida/* --title "$TAG" --generate-notes
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: paquete, path: salida }
+
+  desplegar:
+    name: Desplegar en producción
+    needs: construir
+    if: needs.construir.outputs.servicio == 'booking'
+    runs-on: [self-hosted, laboratorio]
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: paquete, path: paquete }
+      - name: Desplegar y comprobar
+        env:
+          VERSION: ${{ needs.construir.outputs.version }}
+        run: |
+          mkdir -p ~/prod
+          cp ops/prod.sh ~/prod/prod.sh
+          bash ~/prod/prod.sh desplegar "paquete/booking-$VERSION.tar.gz" "$VERSION"
+          bash ~/prod/prod.sh status
+
+  abrir-incidente:
+    name: Abrir incidente
+    needs: desplegar
+    if: always() && needs.desplegar.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    outputs:
+      numero: ${{ steps.t.outputs.numero }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EJECUCION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - id: t
+        run: |
+          gh label create incident --color B60205 --force
+          gh label create change-failure --color D93F0B --force
+          U=$(gh issue create --title "Fallo al desplegar $TAG" --label incident,change-failure \
+            --body "Despliegue: $TAG"$'\n'"Ejecución: $EJECUCION")
+          echo "numero=${U##*/}" >> "$GITHUB_OUTPUT"
+
+  rollback:
+    name: Rollback automático
+    needs: abrir-incidente
+    if: always() && needs.abrir-incidente.result == 'success'
+    runs-on: [self-hosted, laboratorio]
+    timeout-minutes: 5
+    steps:
+      - run: |
+          bash ~/prod/prod.sh rollback
+          bash ~/prod/prod.sh status
+
+  cerrar-incidente:
+    name: Cerrar incidente
+    needs: [abrir-incidente, rollback]
+    if: always() && needs.rollback.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMERO: ${{ needs.abrir-incidente.outputs.numero }}
+    steps:
+      - run: gh issue close "$NUMERO" --comment "Servicio restaurado con rollback a la versión anterior. $TAG necesita un hotfix."
