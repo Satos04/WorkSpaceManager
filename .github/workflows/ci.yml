@@ -6,9 +6,7 @@ on:
     branches: [master]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,6 +19,9 @@ jobs:
   detectar:
     name: Detectar cambios
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       matriz: ${{ steps.matriz.outputs.matriz }}
     steps:
@@ -71,6 +72,8 @@ jobs:
       fail-fast: false
       matrix:
         s: ${{ fromJSON(needs.detectar.outputs.matriz) }}
+    permissions:
+      contents: read
     uses: ./.github/workflows/_servicio.yml
     with:
       nombre: ${{ matrix.s.nombre }}
@@ -81,13 +84,15 @@ jobs:
   secretos:
     name: Secretos (gitleaks)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
       - name: Instalar gitleaks
         run: |
           V=8.30.1
-          curl -sSfL -o g.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_linux_x64.tar.gz"
+          curl --proto '=https' -sSfL -o g.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_linux_x64.tar.gz"
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  g.tgz" | sha256sum -c -
           tar -xzf g.tgz gitleaks
       - name: Historial completo (informativo, deuda heredada)
@@ -104,6 +109,8 @@ jobs:
   dependencias:
     name: Dependencias y SBOM
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     if: github.event_name != 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,11 +142,12 @@ jobs:
   calidad:
     name: Calidad (SonarCloud) y churn
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SONAR_KEY: ${{ vars.SONAR_KEY || format('{0}_{1}', github.repository_owner, github.event.repository.name) }}
       SONAR_ORG: ${{ vars.SONAR_ORG || github.repository_owner }}
-      PRUEBAS: WorkSpaceManager_FullStack/tests/BookingService.UnitTests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
@@ -152,15 +160,20 @@ jobs:
       - name: Sin token de SonarCloud
         if: env.SONAR_TOKEN == ''
         run: echo "::warning::Falta el secreto SONAR_TOKEN; se omite SonarCloud"
+      # ops/*.py: herramientas internas del pipeline, sin entrada de usuarios; su SAST lo hace CodeQL
       - name: Análisis de SonarCloud con quality gate
         if: env.SONAR_TOKEN != ''
         run: |
           dotnet tool install --global dotnet-sonarscanner --version 12.2.0
           dotnet-sonarscanner begin /k:"$SONAR_KEY" /o:"${SONAR_ORG,,}" /d:sonar.token="$SONAR_TOKEN" \
             /d:sonar.host.url=https://sonarcloud.io /d:sonar.qualitygate.wait=true \
+            /d:sonar.exclusions="ops/*.py" /d:sonar.coverage.exclusions="ops/**" \
             /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml"
           dotnet build WorkSpaceManager.sln -c Release -nologo -v q
-          dotnet test "$PRUEBAS" -c Release --no-build -nologo --collect:"XPlat Code Coverage;Format=opencover"
+          # Solo para medir cobertura: aquí la integración usa la base en memoria (el job Integración usa SQL Server)
+          for t in WorkSpaceManager_FullStack/tests/*; do
+            CI=false dotnet test "$t" -c Release --no-build -nologo --collect:"XPlat Code Coverage;Format=opencover"
+          done
           dotnet-sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
   ci-ok:

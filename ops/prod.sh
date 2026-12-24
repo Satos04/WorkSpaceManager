@@ -11,7 +11,7 @@ actual()   { cat "$PROD/actual" 2>/dev/null || true; }
 anterior() { cat "$PROD/anterior" 2>/dev/null || true; }
 check()    { curl -fsS --max-time 5 "$URL/health/live" >/dev/null 2>&1; }
 
-vivo() { [ -f "$PROD/pid" ] && kill -0 "$(cat "$PROD/pid")" 2>/dev/null; }
+vivo() { [[ -f "$PROD/pid" ]] && kill -0 "$(cat "$PROD/pid")" 2>/dev/null; }
 
 stop() {
   if vivo; then
@@ -24,7 +24,7 @@ stop() {
 
 start() {
   local v dir; v="$(actual)"; dir="$PROD/releases/$v"
-  [ -n "$v" ] && [ -d "$dir" ] || { echo "No hay versión que arrancar"; return 1; }
+  [[ -n "$v" ]] && [[ -d "$dir" ]] || { echo "No hay versión que arrancar"; return 1; }
   stop
   # RUNNER_TRACKING_ID vacío: evita que el runner mate el servicio al acabar el job
   ( cd "$dir"
@@ -42,17 +42,17 @@ start() {
 
 desplegar() {
   local paquete="$1" v="$2" dir="$PROD/releases/$2"
-  if [ "$(actual)" = "$v" ]; then stop; fi
+  if [[ "$(actual)" = "$v" ]]; then stop; fi
   rm -rf "${dir:?}"; mkdir -p "$dir"
   tar -xzf "$paquete" -C "$dir"
-  if [ "$(actual)" != "$v" ]; then actual >"$PROD/anterior"; fi
+  if [[ "$(actual)" != "$v" ]]; then actual >"$PROD/anterior"; fi
   echo "$v" >"$PROD/actual"
   start
 }
 
 rollback() {
   local v; v="$(anterior)"
-  [ -n "$v" ] || { echo "No hay versión anterior"; return 1; }
+  [[ -n "$v" ]] || { echo "No hay versión anterior"; return 1; }
   echo "Rollback: $(actual) -> $v"
   echo "$v" >"$PROD/actual"
   start

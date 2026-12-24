@@ -55,10 +55,15 @@ jobs:
           echo "TEST_SQL_CONNECTION=Server=localhost,1433;User Id=sa;Password=$CLAVE;TrustServerCertificate=True" >> "$GITHUB_ENV"
           docker run -d --name sql -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$CLAVE" mcr.microsoft.com/mssql/server:2022-latest
           for _ in $(seq 60); do
-            if docker logs sql 2>&1 | grep -q "Recovery is complete"; then exit 0; fi
+            if docker exec -e SQLCMDPASSWORD="$CLAVE" sql /opt/mssql-tools18/bin/sqlcmd -C -U sa -Q "SELECT 1" >/dev/null 2>&1; then exit 0; fi
             sleep 2
           done
           docker logs sql | tail -30
           exit 1
       - name: Pruebas de integración
-        run: dotnet test "$PRUEBAS" -c Release -nologo --logger "console;verbosity=normal"
+        run: |
+          set -o pipefail
+          dotnet test "$PRUEBAS" -c Release -nologo --logger "console;verbosity=normal" | tee salida.log || {
+            grep -A3 "Error Message" salida.log | grep -v -e "Error Message" -e "^--" | sort -u | head -8 | sed 's/^ */::error::/'
+            exit 1
+          }

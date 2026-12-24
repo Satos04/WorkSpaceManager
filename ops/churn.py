@@ -3,6 +3,7 @@
 Uso: python ops/churn.py [rango de git, p. ej. origin/master..HEAD] [--desde "90 days ago"]
 """
 import argparse
+import re
 import subprocess
 from collections import defaultdict
 from pathlib import Path
@@ -16,6 +17,8 @@ def main():
     ap.add_argument("--desde")
     ap.add_argument("--top", type=int, default=10)
     a = ap.parse_args()
+    if not re.fullmatch(r"[\w/][\w./~^-]*", a.rango):
+        ap.error("rango de git no válido")
 
     cmd = ["git", "-c", "core.quotepath=off", "log", "--no-merges", "--no-renames", "--numstat", "--format=@%h"]
     if a.desde:

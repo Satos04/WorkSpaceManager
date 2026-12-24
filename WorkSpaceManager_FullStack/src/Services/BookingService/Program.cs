@@ -97,9 +97,10 @@ builder.Services.AddAuthorization();
 // CORS
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+    options.AddPolicy("WebApp", policy =>
     {
-        policy.AllowAnyOrigin()
+        policy.WithOrigins(origins)
               .AllowAnyMethod()
               .AllowAnyHeader();
     });
@@ -130,7 +131,7 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseCors("AllowAll");
+app.UseCors("WebApp");
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -157,7 +158,7 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
     try
     {
-        db.Database.Migrate();
+        await db.Database.MigrateAsync();
         Console.WriteLine("Database migration completed successfully");
     }
     catch (Exception ex)
@@ -166,7 +167,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.Run();
+await app.RunAsync();
 
 // Visible para WebApplicationFactory en las pruebas de integración
 public partial class Program { }
