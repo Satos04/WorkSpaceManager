@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Xunit;
 
 namespace BookingService.IntegrationTests;
@@ -49,5 +50,19 @@ public class BookingApiTests(BookingApiFactory factory) : IClassFixture<BookingA
     {
         var response = await Client().PostAsJsonAsync("/api/bookings", Body(null, factory.Room.Id, 13));
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Downloads_the_confirmation_email()
+    {
+        var created = await Client().PostAsJsonAsync("/api/bookings", Body(factory.Desk.Id, null, 14));
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+
+        var response = await Client().GetAsync($"/api/bookings/{id}/confirmation");
+
+        Assert.Equal("message/rfc822", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("ana@example.com", await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await Client().GetAsync($"/api/bookings/{Guid.NewGuid()}/confirmation")).StatusCode);
     }
 }

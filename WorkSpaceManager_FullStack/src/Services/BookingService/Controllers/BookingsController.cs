@@ -61,6 +61,24 @@ public class BookingsController : ControllerBase
     }
 
     /// <summary>
+    /// Download the booking confirmation as an email file (.eml)
+    /// </summary>
+    [HttpGet("{id}/confirmation")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> GetConfirmation(Guid id)
+    {
+        var result = await _bookingService.GetBookingByIdAsync(id, GetTenantId());
+
+        if (!result.Success || result.Data == null)
+        {
+            return NotFound(result);
+        }
+
+        return File(Services.BookingConfirmationEmail.Build(result.Data), "message/rfc822", "reserva.eml");
+    }
+
+    /// <summary>
     /// Get current user's bookings
     /// </summary>
     [HttpGet("my-bookings")]
