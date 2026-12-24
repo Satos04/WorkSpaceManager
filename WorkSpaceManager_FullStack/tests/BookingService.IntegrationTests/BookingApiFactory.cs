@@ -37,6 +37,8 @@ public class BookingApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             throw new InvalidOperationException("En CI hace falta TEST_SQL_CONNECTION");
         }
 
+        builder.UseSetting("Booking:MaxAdvanceDays", "60");
+
         builder.ConfigureTestServices(services =>
         {
             foreach (var d in services.Where(d => d.ServiceType == typeof(DbContextOptions<BookingDbContext>)).ToList())
