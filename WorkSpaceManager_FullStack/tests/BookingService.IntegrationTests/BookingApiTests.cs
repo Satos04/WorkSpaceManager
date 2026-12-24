@@ -18,7 +18,7 @@ public class BookingApiTests(BookingApiFactory factory) : IClassFixture<BookingA
     {
         deskId = desk,
         meetingRoomId = room,
-        bookingDate = new DateTime(2027, 1, day),
+        bookingDate = DateTime.UtcNow.Date.AddDays(day),
         startTime = "09:00:00",
         endTime = "11:00:00"
     };
@@ -64,5 +64,14 @@ public class BookingApiTests(BookingApiFactory factory) : IClassFixture<BookingA
         Assert.Contains("ana@example.com", await response.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound,
             (await Client().GetAsync($"/api/bookings/{Guid.NewGuid()}/confirmation")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rejects_bookings_too_far_in_advance()
+    {
+        var response = await Client().PostAsJsonAsync("/api/bookings", Body(factory.Desk.Id, null, 61));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("60 days in advance", await response.Content.ReadAsStringAsync());
     }
 }

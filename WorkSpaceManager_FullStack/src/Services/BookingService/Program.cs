@@ -106,6 +106,11 @@ builder.Services.AddCors(options =>
     });
 });
 
+// Antelación máxima (en días) con la que se puede reservar
+var maxAdvanceDays = builder.Configuration.GetValue<int?>("Booking:MaxAdvanceDays")
+    ?? throw new InvalidOperationException("Falta la configuración Booking:MaxAdvanceDays");
+builder.Services.AddSingleton(new BookingRules(maxAdvanceDays));
+
 // Application services
 builder.Services.AddScoped<IBookingService, BookingService>();
 

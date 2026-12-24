@@ -13,11 +13,14 @@ public class BookingsController : ControllerBase
 {
     private readonly Services.IBookingService _bookingService;
     private readonly ILogger<BookingsController> _logger;
+    private readonly Services.BookingRules _rules;
 
-    public BookingsController(Services.IBookingService bookingService, ILogger<BookingsController> logger)
+    public BookingsController(
+        Services.IBookingService bookingService, ILogger<BookingsController> logger, Services.BookingRules rules)
     {
         _bookingService = bookingService;
         _logger = logger;
+        _rules = rules;
     }
 
     /// <summary>
@@ -28,6 +31,12 @@ public class BookingsController : ControllerBase
     [ProducesResponseType(400)]
     public async Task<IActionResult> CreateBooking([FromBody] CreateBookingRequest request)
     {
+        if (_rules.IsTooFarAhead(request.BookingDate, DateTime.UtcNow))
+        {
+            return BadRequest(ApiResponse<BookingResponse>.ErrorResponse(
+                $"Bookings can be made at most {_rules.MaxAdvanceDays} days in advance"));
+        }
+
         var userId = GetUserId();
         var tenantId = GetTenantId();
 
