@@ -1,0 +1,27 @@
+name: Métricas DORA
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_run:
+    workflows: [Entrega]
+    types: [completed]
+
+permissions:
+  contents: read
+  deployments: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  calcular:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python3 ops/dora.py "$GITHUB_REPOSITORY" --dias 30 --csv dora.csv | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: dora, path: dora.csv }

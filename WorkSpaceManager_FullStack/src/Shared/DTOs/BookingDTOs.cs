@@ -7,7 +7,6 @@ namespace WorkSpaceManager.Shared.DTOs;
 
 public class CreateBookingRequest
 {
-    [Required]
     public Guid? DeskId { get; set; }
     
     public Guid? MeetingRoomId { get; set; }

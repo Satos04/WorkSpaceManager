@@ -137,7 +137,19 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+// /health incluye la base de datos; /health/live solo indica que el proceso responde
 app.MapHealthChecks("/health");
+app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = _ => false
+});
+app.MapGet("/version", () => new
+{
+    service = "booking",
+    version = System.Reflection.CustomAttributeExtensions
+        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?
+        .InformationalVersion
+});
 
 // Database migration
 using (var scope = app.Services.CreateScope())
@@ -155,3 +167,6 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+// Visible para WebApplicationFactory en las pruebas de integración
+public partial class Program { }

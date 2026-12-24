@@ -1,0 +1,9 @@
+[
+  { "nombre": "booking", "proyecto": "WorkSpaceManager_FullStack/src/Services/BookingService/BookingService.csproj",
+    "unit": "WorkSpaceManager_FullStack/tests/BookingService.UnitTests",
+    "integracion": "WorkSpaceManager_FullStack/tests/BookingService.IntegrationTests" },
+  { "nombre": "space", "proyecto": "WorkSpaceManager_FullStack/src/Services/SpaceManagementService/SpaceManagementService.csproj", "unit": "", "integracion": "" },
+  { "nombre": "identity", "proyecto": "WorkSpaceManager_FullStack/src/Services/Identity/IdentityService.csproj", "unit": "", "integracion": "" },
+  { "nombre": "audit", "proyecto": "WorkSpaceManager_FullStack/src/Services/Audit/AuditService.csproj", "unit": "", "integracion": "" },
+  { "nombre": "gateway", "proyecto": "WorkSpaceManager_FullStack/src/Services/ApiGateway/ApiGateway.csproj", "unit": "", "integracion": "" }
+]

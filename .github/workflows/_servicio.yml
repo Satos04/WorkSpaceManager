@@ -1,0 +1,64 @@
+# Workflow reutilizable: compila y prueba UN servicio, aislado del resto
+name: Servicio
+on:
+  workflow_call:
+    inputs:
+      nombre: { type: string, required: true }
+      proyecto: { type: string, required: true }
+      unit: { type: string, default: "" }
+      integracion: { type: string, default: "" }
+
+permissions:
+  contents: read
+
+jobs:
+  unitarias:
+    name: Compilar y unitarias
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PROYECTO: ${{ inputs.proyecto }}
+      PRUEBAS: ${{ inputs.unit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 8.0.x }
+      - name: Compilar
+        run: dotnet build "$PROYECTO" -c Release -nologo
+      - name: Pruebas unitarias
+        if: inputs.unit != ''
+        run: dotnet test "$PRUEBAS" -c Release -nologo --logger "console;verbosity=normal" --logger trx --results-directory resultados
+      - name: Aviso si no hay pruebas
+        if: inputs.unit == ''
+        run: echo "::warning::Este servicio todavía no tiene pruebas; solo se comprueba que compila"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.unit != ''
+        with:
+          name: unitarias-${{ inputs.nombre }}
+          path: resultados
+
+  integracion:
+    name: Integración (SQL Server)
+    if: inputs.integracion != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PRUEBAS: ${{ inputs.integracion }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 8.0.x }
+      - name: Arrancar SQL Server con clave de un solo uso
+        run: |
+          CLAVE="Ci-$(openssl rand -hex 16)-A1"
+          echo "::add-mask::$CLAVE"
+          echo "TEST_SQL_CONNECTION=Server=localhost,1433;User Id=sa;Password=$CLAVE;TrustServerCertificate=True" >> "$GITHUB_ENV"
+          docker run -d --name sql -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$CLAVE" mcr.microsoft.com/mssql/server:2022-latest
+          for _ in $(seq 60); do
+            if docker logs sql 2>&1 | grep -q "Recovery is complete"; then exit 0; fi
+            sleep 2
+          done
+          docker logs sql | tail -30
+          exit 1
+      - name: Pruebas de integración
+        run: dotnet test "$PRUEBAS" -c Release -nologo --logger "console;verbosity=normal"
